@@ -1,12 +1,63 @@
-
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import type { CSSProperties } from "react";
 import Sidebar from "../components/Sidebar";
 
+interface IcebergStatus {
+  connected?: boolean;
+  status?: string;
+  table_name?: string;
+  table?: string;
+  total_records?: number;
+  snapshot_count?: number;
+}
+
 export default function TimeTravelPage() {
   const [selectedMode, setSelectedMode] = useState("timestamp");
+  const [icebergStatus, setIcebergStatus] = useState<IcebergStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const fetchStatus = async () => {
+      try {
+        const response = await fetch(
+          "http://127.0.0.1:8000/monitoring/iceberg/status"
+        );
+
+        if (!response.ok) {
+          throw new Error("Backend request failed");
+        }
+
+        const data = await response.json();
+        setIcebergStatus(data);
+        setError("");
+      } catch (err) {
+        console.error(err);
+        setError("Unable to connect to Iceberg backend.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchStatus();
+    const interval = setInterval(fetchStatus, 10000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  const connected =
+    icebergStatus?.connected === true ||
+    icebergStatus?.status === "connected";
+
+  const tableName =
+    icebergStatus?.table_name ||
+    icebergStatus?.table ||
+    "icestream.events";
+
+  const records = icebergStatus?.total_records ?? 0;
+  const snapshots = icebergStatus?.snapshot_count ?? 0;
 
   return (
     <div style={styles.app}>
@@ -22,8 +73,18 @@ export default function TimeTravelPage() {
             </p>
           </div>
 
-          <span style={styles.pendingBadge}>
-            Iceberg Integration Pending
+          <span
+            style={{
+              ...styles.badge,
+              background: connected ? "#dcfce7" : "#fef3c7",
+              color: connected ? "#166534" : "#92400e",
+            }}
+          >
+            {loading
+              ? "Checking Iceberg..."
+              : connected
+              ? "Iceberg Connected"
+              : "Iceberg Disconnected"}
           </span>
         </header>
 
@@ -34,17 +95,46 @@ export default function TimeTravelPage() {
               Apache Iceberg Time Travel
             </h2>
             <p style={styles.noticeText}>
-              Time Travel will allow users to access previous versions of
-              lakehouse data using snapshot IDs or timestamps. Apache Iceberg
-              integration is not connected to this application yet.
+              Apache Iceberg supports accessing previous versions of
+              lakehouse data using snapshot IDs or timestamps. The
+              Iceberg backend status is connected to this application.
             </p>
           </div>
         </section>
 
+        {error && (
+          <section style={styles.errorBox}>
+            <strong>Connection Error</strong>
+            <p>{error}</p>
+          </section>
+        )}
+
         <section style={styles.metrics}>
-          <Metric title="Snapshot History" value="Pending" />
-          <Metric title="Current Snapshot" value="Not Connected" />
-          <Metric title="Historical Versions" value="Pending" />
+          <Metric
+            title="Snapshot History"
+            value={loading ? "Loading..." : snapshots.toString()}
+          />
+          <Metric
+            title="Current Snapshot"
+            value={loading ? "Loading..." : connected ? "Connected" : "Disconnected"}
+          />
+          <Metric
+            title="Total Records"
+            value={loading ? "Loading..." : records.toLocaleString()}
+          />
+        </section>
+
+        <section style={styles.panel}>
+          <h2 style={styles.panelTitle}>Iceberg Table Information</h2>
+          <p style={styles.panelSubtitle}>
+            Current table information retrieved from the backend.
+          </p>
+
+          <div style={styles.tableInfo}>
+            <Metric title="Connection Status" value={loading ? "Loading..." : connected ? "Connected" : "Disconnected"} />
+            <Metric title="Table Name" value={tableName} />
+            <Metric title="Records Loaded" value={records.toLocaleString()} />
+          </div>
         </section>
 
         <section style={styles.panel}>
@@ -57,9 +147,7 @@ export default function TimeTravelPage() {
             <button
               style={{
                 ...styles.modeCard,
-                ...(selectedMode === "timestamp"
-                  ? styles.selectedMode
-                  : {}),
+                ...(selectedMode === "timestamp" ? styles.selectedMode : {}),
               }}
               onClick={() => setSelectedMode("timestamp")}
             >
@@ -73,9 +161,7 @@ export default function TimeTravelPage() {
             <button
               style={{
                 ...styles.modeCard,
-                ...(selectedMode === "snapshot"
-                  ? styles.selectedMode
-                  : {}),
+                ...(selectedMode === "snapshot" ? styles.selectedMode : {}),
               }}
               onClick={() => setSelectedMode("snapshot")}
             >
@@ -95,16 +181,12 @@ export default function TimeTravelPage() {
             </label>
 
             {selectedMode === "timestamp" ? (
-              <input
-                type="datetime-local"
-                disabled
-                style={styles.input}
-              />
+              <input type="datetime-local" disabled style={styles.input} />
             ) : (
               <input
                 type="text"
                 disabled
-                placeholder="Snapshot ID will be available after integration"
+                placeholder="Enter Snapshot ID"
                 style={styles.input}
               />
             )}
@@ -114,8 +196,8 @@ export default function TimeTravelPage() {
             </button>
 
             <p style={styles.helperText}>
-              Historical queries are unavailable until Apache Iceberg
-              storage and snapshot APIs are integrated.
+              Iceberg integration is connected. Historical snapshot
+              retrieval and preview functionality are still under development.
             </p>
           </div>
         </section>
@@ -125,24 +207,28 @@ export default function TimeTravelPage() {
             <div>
               <h2 style={styles.panelTitle}>Snapshot History</h2>
               <p style={styles.panelSubtitle}>
-                Historical table versions will appear here after integration.
+                Apache Iceberg snapshot information.
               </p>
             </div>
 
-            <span style={styles.pendingBadge}>
-              Not Connected
+            <span
+              style={{
+                ...styles.badge,
+                background: connected ? "#dcfce7" : "#fef3c7",
+                color: connected ? "#166534" : "#92400e",
+              }}
+            >
+              {connected ? "Backend Connected" : "Not Connected"}
             </span>
           </div>
 
           <div style={styles.emptyState}>
             <div style={styles.emptyIcon}>◷</div>
-            <h3 style={styles.emptyTitle}>
-              No Snapshot History Available
-            </h3>
+            <h3 style={styles.emptyTitle}>Snapshot History</h3>
             <p style={styles.emptyText}>
-              Apache Iceberg is not connected yet. Snapshot IDs, commit
-              timestamps and historical versions will be displayed here
-              after integration.
+              {connected
+                ? `The table ${tableName} is connected and contains ${records.toLocaleString()} records and ${snapshots} snapshot(s). Detailed snapshot retrieval is under development.`
+                : "Iceberg status information is currently unavailable."}
             </p>
           </div>
         </section>
@@ -158,19 +244,16 @@ export default function TimeTravelPage() {
               title="Data Commit"
               description="A new data change creates a table snapshot."
             />
-
             <Step
               number="02"
               title="Snapshot History"
               description="Iceberg maintains metadata describing table versions."
             />
-
             <Step
               number="03"
               title="Version Selection"
               description="Select an earlier version using a snapshot ID or timestamp."
             />
-
             <Step
               number="04"
               title="Historical Query"
@@ -258,9 +341,7 @@ const styles: Record<string, CSSProperties> = {
     fontSize: "14px",
     margin: "8px 0 0",
   },
-  pendingBadge: {
-    background: "#fef3c7",
-    color: "#92400e",
+  badge: {
     padding: "8px 12px",
     borderRadius: "20px",
     fontSize: "11px",
@@ -291,11 +372,25 @@ const styles: Record<string, CSSProperties> = {
     lineHeight: 1.7,
     margin: 0,
   },
+  errorBox: {
+    padding: "16px",
+    marginBottom: "20px",
+    background: "#fef2f2",
+    border: "1px solid #fecaca",
+    borderRadius: "10px",
+    color: "#991b1b",
+  },
   metrics: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
     gap: "16px",
     marginBottom: "22px",
+  },
+  tableInfo: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+    gap: "16px",
+    marginTop: "20px",
   },
   metricCard: {
     background: "#fff",
@@ -312,6 +407,7 @@ const styles: Record<string, CSSProperties> = {
     fontSize: "20px",
     margin: 0,
     fontWeight: 700,
+    overflowWrap: "anywhere",
   },
   panel: {
     background: "#fff",
